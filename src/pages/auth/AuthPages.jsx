@@ -1,4 +1,4 @@
-import { ArrowLeft, Eye, EyeOff, LogIn, Mail } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff, Laptop, LogIn, Mail, Sparkles, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { homeFor, useAuth } from '../../auth/AuthProvider.jsx'
@@ -9,7 +9,8 @@ import { Field, Input } from '../../components/ui/Field.jsx'
 import logoWhite from '../../assets/logo-full-white.png'
 import logoColour from '../../assets/logo-full-colour.png'
 import { friendlyError } from '../../lib/errors.js'
-import { supabase } from '../../lib/supabase.js'
+import { enterDemo } from '../../demo/mode.js'
+import { isConfigured, supabase } from '../../lib/supabase.js'
 import { validateLogin, validateNewPassword, EMAIL_RE } from '../../lib/validation.js'
 
 function AuthShell({ title, subtitle, children }) {
@@ -81,8 +82,13 @@ export function Login() {
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
   return (
-    <AuthShell title="Sign in" subtitle="Use the account your CAPACITI team set up for you.">
-      <form onSubmit={submit} noValidate className="flex flex-col gap-5">
+    <AuthShell title="Welcome" subtitle="Explore the demo, or sign in with your CAPACITI account.">
+      <DemoEntry />
+      <div className="my-6 flex items-center gap-3 text-xs text-muted" aria-hidden>
+        <span className="h-px flex-1 bg-line" /> or sign in <span className="h-px flex-1 bg-line" />
+      </div>
+      {isConfigured ? (
+      <form onSubmit={submit} noValidate className="flex flex-col gap-5" aria-label="Sign in">
         {(error || signedOutReason) && <Alert type="error" title={error ?? signedOutReason} />}
         <Input label="Email address" required type="email" autoComplete="email" value={form.email} onChange={set('email')}
           error={errors.email} placeholder="name@example.com" />
@@ -91,7 +97,33 @@ export function Login() {
         <Button type="submit" icon={LogIn} loading={busy}>Sign in</Button>
         <p className="text-center text-xs text-muted">No account? Your account will be created by CAPACITI.</p>
       </form>
+      ) : (
+        <Alert type="info" title="Live sign-in isn't set up on this deployment">
+          Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to enable it (see README). The demo works without them.
+        </Alert>
+      )}
     </AuthShell>
+  )
+}
+
+/** Option A: Demo Mode — no account, no Supabase; sample data kept in this browser. */
+function DemoEntry() {
+  const btn = 'flex items-center gap-3 rounded-lg border border-line-strong bg-white p-3 text-left transition-colors hover:border-purple hover:bg-purple-tint'
+  return (
+    <section aria-labelledby="demo-title" className="rounded-xl border border-purple-30 bg-purple-tint/60 p-4">
+      <h2 id="demo-title" className="flex items-center gap-2 font-semibold"><Sparkles className="size-4 text-purple" aria-hidden /> Try the demo</h2>
+      <p className="mt-1 mb-3 text-xs text-muted">No account needed. Uses fictional sample data that stays in this browser — nothing is sent to a server.</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <button type="button" className={btn} onClick={() => enterDemo('candidate')}>
+          <Laptop className="size-5 shrink-0 text-purple" aria-hidden />
+          <span><span className="block font-semibold">Candidate demo</span><span className="block text-xs text-muted">Clock in, breaks, WFH</span></span>
+        </button>
+        <button type="button" className={btn} onClick={() => enterDemo('mentor')}>
+          <Users className="size-5 shrink-0 text-purple" aria-hidden />
+          <span><span className="block font-semibold">Tech Champion demo</span><span className="block text-xs text-muted">Approvals, shifts, reviews</span></span>
+        </button>
+      </div>
+    </section>
   )
 }
 
@@ -104,6 +136,7 @@ export function ForgotPassword() {
   async function submit(e) {
     e.preventDefault()
     if (!EMAIL_RE.test(email.trim())) return setError('Enter a valid email address')
+    if (!supabase) return setError('Sign-in is not configured on this deployment.')
     setBusy(true)
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/reset-password` })
     setBusy(false)

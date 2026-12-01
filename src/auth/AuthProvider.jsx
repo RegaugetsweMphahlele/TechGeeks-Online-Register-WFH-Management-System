@@ -8,7 +8,8 @@ export const useAuth = () => useContext(AuthContext)
 export const homeFor = (profile) => (profile?.role === 'mentor' ? '/mentor' : '/candidate')
 
 export function AuthProvider({ children }) {
-  const [session, setSession] = useState(undefined) // undefined = still checking
+  // undefined = still checking; null straight away when live sign-in isn't configured (Demo Mode only)
+  const [session, setSession] = useState(supabase ? undefined : null)
   const [profile, setProfile] = useState(null)
   const [profileError, setProfileError] = useState(null)
   const [recovery, setRecovery] = useState(false)
@@ -33,6 +34,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   useEffect(() => {
+    if (!supabase) return
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session)
       loadProfile(data.session)

@@ -18,6 +18,19 @@ Tech Champions can:
 
 The app has separate candidate and Tech Champion experiences. Users sign in with Supabase Auth, and access is limited to their own records or, for Tech Champions, the records of candidates assigned to them.
 
+## Demo Mode (no Supabase needed)
+
+The login screen offers two ways in:
+
+- **Try the demo**: choose **Candidate demo** or **Tech Champion demo**. You don't need an account, a database or environment variables. The app runs on fictional sample data stored only in your browser.
+- **Sign in**: the normal Supabase login. It's unchanged, and it only appears when the Supabase variables are set.
+
+In Demo Mode a **DEMO MODE** bar stays at the top of every page. Use it to switch between Candidate and Tech Champion views, **Reset data** to restore the original sample data, or **Exit demo** to go back to the login screen.
+
+How it works: every page reads and writes through `src/api/*`, and those modules call a supabase-js client. In Demo Mode, `src/lib/supabase.js` hands them a local client (`src/demo/client.js`) instead of creating the real one. The local client implements the same query builder, RPCs and auth calls. Its views (`attendance_overview`, `wfh_overview`, `correction_overview`), RPC rules, error messages and row visibility (RLS) mirror `supabase/migrations`. Pages and API modules are the same code in both modes. The mode is chosen once per page load, and entering, switching or leaving the demo reloads the page. So the real Supabase client is never created in Demo Mode, and demo actions cannot reach the database. Sample data comes from `src/demo/seed.js`: 9 fictional candidates (one inactive) and one Tech Champion, with four weeks of shifts, breaks, WFH requests, corrections, reviews, progress updates and notifications. All emails use the reserved `.example` domain. The data is generated relative to today. It is seeded on first use and kept in `localStorage`, and it is regenerated on a new day so the demo always looks current.
+
+Demo limitations: data lives in one browser only, and different visitors never see each other's changes. Every demo visitor is the same sample candidate (Ayanda Dlamini) or Tech Champion (Thandiwe Nkosi). Password reset and sign-in are not available inside the demo. `audit_logs` rows are not simulated; corrections still keep their before and after values. Demo check-in offers a **Use sample location** button so visitors don't have to share their real position. The Candidate Learning Progress pages were already local sample data, and Reset clears them too.
+
 ## Shifts
 
 Shifts adds a daily schedule and break tracking to the existing register. A shift is the same attendance record as before: **Clock In** is the existing check-in (with its location capture), and **Clock Out** is the existing check-out. Nothing new runs alongside the register.
@@ -38,7 +51,7 @@ Known limitations: public holidays are not excluded from expected working days. 
 
 ## Local Setup
 
-Use Node.js 20 or newer. Install dependencies with `npm install`, copy `.env.example` to `.env`, and set the Supabase project URL and publishable key. Start the app with `npm run dev` and open the local URL printed by Vite.
+Use Node.js 20 or newer. Install dependencies with `npm install` and start the app with `npm run dev`. Without a `.env`, only Demo Mode is available. For live sign-in, copy `.env.example` to `.env` and set the Supabase project URL and publishable key. Build with `npm run build`. A public portfolio deploy (for example on Vercel) can leave the Supabase variables unset and run as a demo-only site.
 
 Apply all SQL files in `supabase/migrations` to the Supabase project in filename order (or use `supabase db push` from a linked Supabase CLI project) before testing attendance and WFH workflows. The live-location migration adds coordinate/address fields and updates the authenticated RPC functions. The shifts migration (`20261026000000_shifts.sql`) adds the schedule, breaks, corrections, reviews and progress updates. The candidate stream migration adds the profile field used by mentor cohort/stream filters. Use the Candidate Learning Progress cohort names (`Demand 1`, `Data`, `Computer Centre`, `Marketing`, `Clickatell`) for live candidate profiles; for `Demand 1`, assign one of the three stream names shown in that page. Run `npm test` to exercise all migrations and RLS policies locally on PGlite.
 

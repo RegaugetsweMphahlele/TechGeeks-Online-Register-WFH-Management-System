@@ -1,9 +1,13 @@
 import { MapPin } from 'lucide-react'
 import { useState } from 'react'
+import { isDemo } from '../demo/mode.js'
 import { getCurrentLocation } from '../lib/location.js'
 import Button from './ui/Button.jsx'
 import { Alert } from './ui/Feedback.jsx'
 import LocationMap from './LocationMap.jsx'
+
+// Demo Mode only: lets visitors check in without sharing their real position.
+const SAMPLE_LOCATION = { latitude: -33.9275, longitude: 18.4497, address: 'Sample location (demo), Woodstock, Cape Town' }
 
 export default function LocationCapture({ location, onChange, required = false }) {
   const [busy, setBusy] = useState(false)
@@ -28,9 +32,16 @@ export default function LocationCapture({ location, onChange, required = false }
   return (
     <div className="flex flex-col gap-3">
       <div>
-        <Button type="button" variant="secondary" icon={MapPin} loading={busy} onClick={detect}>
-          {location ? 'Refresh Current Location' : 'Get My Current Location'}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="secondary" icon={MapPin} loading={busy} onClick={detect}>
+            {location ? 'Refresh Current Location' : 'Get My Current Location'}
+          </Button>
+          {isDemo && (
+            <Button type="button" variant="ghost" onClick={() => { setError(null); setAddressUnavailable(false); onChange(SAMPLE_LOCATION) }}>
+              Use sample location
+            </Button>
+          )}
+        </div>
         <p className="mt-2 text-xs text-muted">
           {required ? 'Location is required to check in.' : 'Optional. Your location is only requested when you press this button.'}
           {' '}{required ? '' : 'This is your current device position, not a verified home address or an automatic approval.'}

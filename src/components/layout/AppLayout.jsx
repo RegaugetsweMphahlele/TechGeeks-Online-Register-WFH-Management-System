@@ -4,6 +4,8 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { countByStatus } from '../../api/wfh.js'
 import { useAuth } from '../../auth/AuthProvider.jsx'
 import logo from '../../assets/logo-full-colour.png'
+import DemoBar from '../../demo/DemoBar.jsx'
+import { isDemo } from '../../demo/mode.js'
 import { formatDayLong, sastToday } from '../../lib/time.js'
 import Avatar from '../ui/Avatar.jsx'
 import Notifications from './Notifications.jsx'
@@ -63,7 +65,7 @@ function Sidebar({ profile, pending, onNavigate, signOut }) {
       </nav>
       <div className="flex-1" />
       <button onClick={signOut} className="flex h-11 items-center gap-3 rounded-lg px-3 font-medium text-kadet-80 hover:bg-bg">
-        <LogOut className="size-5" aria-hidden /> Log out
+        <LogOut className="size-5" aria-hidden /> {isDemo ? 'Exit demo' : 'Log out'}
       </button>
       <div className="flex items-center gap-2.5 rounded-[10px] bg-bg p-3">
         <Avatar name={profile.full_name} size="m" tone={profile.role === 'mentor' ? 'purple' : 'pink'} />
@@ -113,7 +115,9 @@ export default function AppLayout() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-[68px] items-center gap-3 border-b border-line bg-white px-4 sm:px-8">
+        <div className="sticky top-0 z-30">
+        {isDemo && <DemoBar />}
+        <header className="flex h-[68px] items-center gap-3 border-b border-line bg-white px-4 sm:px-8">
           <button onClick={() => setDrawer(true)} className="-ml-1 rounded-lg p-2 text-kadet lg:hidden" aria-label="Open menu">
             <Menu className="size-5" />
           </button>
@@ -136,6 +140,7 @@ export default function AppLayout() {
             </span>
           </Link>
         </header>
+        </div>
         <main id="main" className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-8 sm:py-7">
           <Outlet context={{ refreshPending }} />
         </main>
