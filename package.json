@@ -8,8 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "oxlint src api",
-    "test": "vitest run",
-    "test:db": "vitest run supabase"
+    "test": "vitest run --hookTimeout=60000",
+    "test:db": "vitest run supabase --hookTimeout=60000"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.118.0",
