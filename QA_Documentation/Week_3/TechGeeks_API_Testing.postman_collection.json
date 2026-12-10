@@ -1,0 +1,975 @@
+{
+  "info": {
+    "_postman_id": "ce029c1c-4c50-426b-9792-5d801a4c9528",
+    "name": "Tech Geeks - Online Register and WFH API Testing",
+    "description": "Prepared API checks derived from this repository's Supabase Auth/PostgREST client and migrations. Use only a dedicated test project and controlled test accounts. No requests have yet been executed. Never add a service-role key or production data.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Authentication API",
+      "description": "Supabase Auth operations used by the app. Password recovery sends email; password update changes the test account password.",
+      "item": [
+        {
+          "name": "Sign in - controlled test account",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}" },
+            "url": "{{baseUrl}}/auth/v1/token?grant_type=password",
+            "description": "Run only with an isolated candidate or mentor account. Successful responses populate accessToken."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Sign-in returns 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Response contains access token and user id', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.property('access_token').that.is.a('string').and.not.empty;",
+                  "  pm.expect(body).to.have.nested.property('user.id').that.is.a('string');",
+                  "  pm.environment.set('accessToken', body.access_token);",
+                  "  pm.environment.set('authenticatedUserId', body.user.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sign in - invalid credentials",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"invalid-user@example.test\",\n  \"password\": \"not-a-real-password\"\n}" },
+            "url": "{{baseUrl}}/auth/v1/token?grant_type=password",
+            "description": "Negative authentication check. Uses a reserved example.test address."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Invalid credentials are rejected', function () { pm.response.to.have.status(400); });",
+                  "pm.test('Error response has a message', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.msg || body.message || body.error_description).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Request password recovery - sends email",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{testEmail}}\"\n}" },
+            "url": "{{baseUrl}}/auth/v1/recover",
+            "description": "Optional. Sends an email. Do not run unless testEmail belongs to a controlled test account/inbox."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Recovery request accepted', function () { pm.expect(pm.response.code).to.be.within(200, 299); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update password - controlled test account only",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"password\": \"{{newTestPassword}}\"\n}" },
+            "url": "{{baseUrl}}/auth/v1/user",
+            "description": "This changes the account password. Run only on a disposable test identity and keep the new password local."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Authenticated password update succeeds', function () { pm.expect(pm.response.code).to.be.within(200, 299); });",
+                  "pm.test('Response is JSON with user id', function () {",
+                  "  pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json');",
+                  "  pm.expect(pm.response.json()).to.have.nested.property('user.id');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sign out",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": "{{baseUrl}}/auth/v1/logout",
+            "description": "Invalidates the controlled test account's current session."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Sign-out response is successful', function () { pm.expect(pm.response.code).to.be.within(200, 299); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Candidate API",
+      "description": "Candidate profile and own resource reads/allowed profile update. RLS must prevent seeing other candidates.",
+      "item": [
+        {
+          "name": "Get own profile",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/rest/v1/profiles?select=id,full_name,email,role,status&id=eq.{{authenticatedUserId}}",
+            "description": "Returns the authenticated candidate's own profile."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Profile read returns 200 JSON', function () { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'); });",
+                  "pm.test('Profile ID and fields are present', function () {",
+                  "  const rows = pm.response.json();",
+                  "  pm.expect(rows).to.be.an('array').with.lengthOf(1);",
+                  "  pm.expect(rows[0]).to.have.property('id', pm.environment.get('authenticatedUserId'));",
+                  "  pm.expect(rows[0].full_name).to.be.a('string');",
+                  "  pm.expect(rows[0].role).to.be.oneOf(['candidate', 'mentor']);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update own profile - PATCH",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Prefer", "value": "return=representation" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"full_name\": \"{{profileFullName}}\",\n  \"phone\": \"{{profilePhone}}\"\n}" },
+            "url": "{{baseUrl}}/rest/v1/profiles?id=eq.{{candidateId}}",
+            "description": "Changes only permitted fields on the disposable candidate profile."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Profile PATCH returns 200 JSON', function () { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'); });",
+                  "pm.test('Updated representation contains permitted fields', function () {",
+                  "  const rows = pm.response.json();",
+                  "  pm.expect(rows).to.be.an('array').with.lengthOf(1);",
+                  "  pm.expect(rows[0]).to.have.property('id', pm.environment.get('candidateId'));",
+                  "  pm.expect(rows[0]).to.have.property('full_name', pm.environment.get('profileFullName'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Mentor API",
+      "description": "Mentor reads are scoped to assigned candidates by RLS.",
+      "item": [
+        {
+          "name": "List assigned candidate profiles",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/rest/v1/profiles?select=id,full_name,email,role,mentor_id&role=eq.candidate&order=full_name.asc",
+            "description": "Sign in as a mentor before running. RLS must limit results to that mentor's assigned candidates."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Candidate list returns 200 JSON array', function () { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.be.an('array'); });",
+                  "pm.test('Returned rows are candidate profiles', function () {",
+                  "  pm.response.json().forEach(function (row) { pm.expect(row.role).to.eql('candidate'); });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Attendance API",
+      "description": "Attendance overview reads and candidate check-in/check-out RPCs. These RPCs create/update records.",
+      "item": [
+        {
+          "name": "Get attendance overview",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/rest/v1/attendance_overview?select=*&candidate_id=eq.{{candidateId}}&order=attendance_date.desc&limit=10",
+            "description": "The candidate reads own attendance; a mentor can read assigned candidates subject to RLS."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Attendance overview returns 200 JSON array', function () { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.be.an('array'); });",
+                  "pm.test('Rows include attendance keys when present', function () {",
+                  "  pm.response.json().forEach(function (row) {",
+                  "    pm.expect(row).to.have.property('candidate_id');",
+                  "    pm.expect(row).to.have.property('attendance_date');",
+                  "    pm.expect(row).to.have.property('work_mode');",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Check in - creates today's attendance",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"p_work_mode\": \"{{workMode}}\",\n  \"p_location\": \"QA test location\",\n  \"p_notes\": \"Postman controlled test\",\n  \"p_latitude\": {{latitude}},\n  \"p_longitude\": {{longitude}},\n  \"p_address\": \"{{locationAddress}}\"\n}"
+            },
+            "url": "{{baseUrl}}/rest/v1/rpc/check_in",
+            "description": "Run once per test candidate/day. Coordinates are mandatory in the current live-location migration."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Check-in RPC returns 200 JSON', function () { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'); });",
+                  "pm.test('Check-in response has ID, candidate, timestamp, and coordinates', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.property('id').that.is.a('string');",
+                  "  pm.expect(body).to.have.property('candidate_id', pm.environment.get('candidateId'));",
+                  "  pm.expect(body).to.have.property('check_in_at').that.is.a('string');",
+                  "  pm.expect(body).to.have.property('location_latitude').that.is.a('number');",
+                  "  pm.expect(body).to.have.property('location_longitude').that.is.a('number');",
+                  "  pm.environment.set('attendanceId', body.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Check out - requires today's open shift",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{baseUrl}}/rest/v1/rpc/check_out",
+            "description": "Run only after the controlled candidate has checked in and has no open break."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Check-out RPC returns 200 JSON', function () { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'); });",
+                  "pm.test('Check-out response has ID and check-out timestamp', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.property('id').that.is.a('string');",
+                  "  pm.expect(body).to.have.property('check_out_at').that.is.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "WFH Request API",
+      "description": "List, submit, and decide WFH requests. Submission/decision writes database, audit, and notification records.",
+      "item": [
+        {
+          "name": "List visible WFH requests",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/rest/v1/wfh_overview?select=*&candidate_id=eq.{{candidateId}}&order=requested_date.desc&limit=20",
+            "description": "RLS scopes candidate/mentor visibility."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('WFH list returns 200 JSON array', function () { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.be.an('array'); });",
+                  "pm.test('Returned rows contain request identifiers and status', function () {",
+                  "  pm.response.json().forEach(function (row) {",
+                  "    pm.expect(row).to.have.property('id');",
+                  "    pm.expect(row).to.have.property('requested_date');",
+                  "    pm.expect(row.status).to.be.oneOf(['pending', 'approved', 'rejected']);",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Submit WFH request - controlled weekday",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"p_date\": \"{{validWeekdayDate}}\",\n  \"p_reason\": \"{{wfhReason}}\",\n  \"p_details\": \"{{wfhDetails}}\",\n  \"p_latitude\": {{latitude}},\n  \"p_longitude\": {{longitude}},\n  \"p_address\": \"{{locationAddress}}\"\n}"
+            },
+            "url": "{{baseUrl}}/rest/v1/rpc/submit_wfh_request",
+            "description": "Use a weekday not already having a pending/approved request. Creates a request and may notify the assigned mentor."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('WFH submit RPC returns 200 JSON', function () { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'); });",
+                  "pm.test('Created request has expected fields', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.property('id').that.is.a('string');",
+                  "  pm.expect(body).to.have.property('candidate_id', pm.environment.get('candidateId'));",
+                  "  pm.expect(body).to.have.property('requested_date', pm.environment.get('validWeekdayDate'));",
+                  "  pm.expect(body).to.have.property('status', 'pending');",
+                  "  pm.environment.set('wfhRequestId', body.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Decide WFH request - assigned mentor",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"p_id\": \"{{wfhRequestId}}\",\n  \"p_decision\": \"approved\",\n  \"p_comment\": \"Controlled API test decision\"\n}"
+            },
+            "url": "{{baseUrl}}/rest/v1/rpc/decide_wfh_request",
+            "description": "Sign in as the mentor assigned to the candidate who owns wfhRequestId. Mutates the decision and creates audit/notification rows."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Decision RPC returns 200 JSON', function () { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'); });",
+                  "pm.test('Decision response is approved and reviewed', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.property('id', pm.environment.get('wfhRequestId'));",
+                  "  pm.expect(body).to.have.property('status', 'approved');",
+                  "  pm.expect(body.reviewed_by).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Shift Management API",
+      "description": "Schedule, progress, review, correction, and break operations. Use only test shifts/candidates.",
+      "item": [
+        {
+          "name": "Get shift schedule",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/rest/v1/shift_schedule?select=*&limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Schedule returns 200 JSON', function () { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.be.an('array').with.lengthOf(1); });",
+                  "pm.test('Schedule times are present', function () {",
+                  "  const row = pm.response.json()[0];",
+                  "  ['workday_start', 'workday_end', 'tea_start', 'tea_end', 'lunch_start', 'lunch_end'].forEach(function (key) { pm.expect(row[key]).to.be.a('string'); });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Start break - controlled active shift",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"p_type\": \"tea\"\n}" },
+            "url": "{{baseUrl}}/rest/v1/rpc/start_break",
+            "description": "Requires a candidate test identity that has clocked in today and has not recorded this break."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Break start returns 200 JSON', function () { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'); });",
+                  "pm.test('Break response has ID, type, and start time', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.property('id').that.is.a('string');",
+                  "  pm.expect(body).to.have.property('break_type', 'tea');",
+                  "  pm.expect(body).to.have.property('started_at').that.is.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "End active break",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{baseUrl}}/rest/v1/rpc/end_break",
+            "description": "Run after a successful controlled break start."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Break end returns 200 JSON', function () { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'); });",
+                  "pm.test('Break response has end time', function () { pm.expect(pm.response.json()).to.have.property('ended_at').that.is.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Submit daily progress report",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"p_tasks\": \"{{progressTasks}}\",\n  \"p_learning\": \"Controlled API test\",\n  \"p_deliverables\": \"Week 3 test record\",\n  \"p_challenges\": null,\n  \"p_support\": null,\n  \"p_next_plan\": \"Finish controlled QA test\"\n}"
+            },
+            "url": "{{baseUrl}}/rest/v1/rpc/submit_progress_report",
+            "description": "Upserts today's progress report for the candidate. Requires a shift for today."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Progress RPC returns 200 JSON', function () { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'); });",
+                  "pm.test('Progress response has report ID and required text', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.property('id').that.is.a('string');",
+                  "  pm.expect(body).to.have.property('tasks_completed', pm.environment.get('progressTasks'));",
+                  "  pm.expect(body).to.have.property('candidate_id', pm.environment.get('candidateId'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List progress reports",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/rest/v1/progress_reports?select=*&candidate_id=eq.{{candidateId}}&order=report_date.desc&limit=10"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Progress list returns 200 JSON array', function () { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List correction history",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/rest/v1/correction_overview?select=*&candidate_id=eq.{{candidateId}}&order=created_at.desc&limit=10"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Correction history returns 200 JSON array', function () { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List attendance reviews",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/rest/v1/attendance_reviews?select=*&candidate_id=eq.{{candidateId}}&order=created_at.desc&limit=10"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Review list returns 200 JSON array', function () { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create mentor review",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Prefer", "value": "return=representation" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"candidate_id\": \"{{candidateId}}\",\n  \"work_date\": \"{{validWeekdayDate}}\",\n  \"week_start\": null,\n  \"outcome\": \"noted\",\n  \"needs_support\": false,\n  \"note\": \"{{reviewNote}}\",\n  \"follow_up\": null\n}"
+            },
+            "url": "{{baseUrl}}/rest/v1/attendance_reviews",
+            "description": "Run as an assigned mentor. The database supplies reviewer_id from auth.uid(). Creates a review row."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Review insert returns 201 JSON', function () { pm.response.to.have.status(201); pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'); });",
+                  "pm.test('Review row has ID, candidate, and reviewer', function () {",
+                  "  const rows = pm.response.json();",
+                  "  pm.expect(rows).to.be.an('array').with.lengthOf(1);",
+                  "  pm.expect(rows[0]).to.have.property('id').that.is.a('string');",
+                  "  pm.expect(rows[0]).to.have.property('candidate_id', pm.environment.get('candidateId'));",
+                  "  pm.expect(rows[0]).to.have.property('reviewer_id').that.is.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+                "name": "Correct controlled shift - assigned mentor",
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    { "key": "apikey", "value": "{{publishableKey}}" },
+                    { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+                    { "key": "Content-Type", "value": "application/json" },
+                    { "key": "Accept", "value": "application/json" }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"p_candidate\": \"{{candidateId}}\",\n  \"p_date\": \"{{correctionDate}}\",\n  \"p_check_in_at\": \"{{checkInAt}}\",\n  \"p_check_out_at\": \"{{checkOutAt}}\",\n  \"p_reason\": \"{{correctionReason}}\",\n  \"p_work_mode\": \"{{workMode}}\"\n}"
+                  },
+                  "url": "{{baseUrl}}/rest/v1/rpc/correct_shift",
+                  "description": "Run as the assigned mentor with timestamps for an existing controlled shift. Creates correction, audit, and candidate notification records."
+                },
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "pm.test('Shift correction returns 200 JSON', function () { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'); });",
+                        "pm.test('Corrected shift response identifies candidate and date', function () {",
+                        "  const body = pm.response.json();",
+                        "  pm.expect(body).to.have.property('id').that.is.a('string');",
+                        "  pm.expect(body).to.have.property('candidate_id', pm.environment.get('candidateId'));",
+                        "  pm.expect(body).to.have.property('attendance_date', pm.environment.get('correctionDate'));",
+                        "});"
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "Correct controlled break - assigned mentor",
+                "request": {
+                  "method": "POST",
+                  "header": [
+                    { "key": "apikey", "value": "{{publishableKey}}" },
+                    { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+                    { "key": "Content-Type", "value": "application/json" },
+                    { "key": "Accept", "value": "application/json" }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"p_attendance_id\": \"{{attendanceId}}\",\n  \"p_type\": \"tea\",\n  \"p_started_at\": \"{{breakStartedAt}}\",\n  \"p_ended_at\": \"{{breakEndedAt}}\",\n  \"p_reason\": \"{{correctionReason}}\"\n}"
+                  },
+                  "url": "{{baseUrl}}/rest/v1/rpc/correct_break",
+                  "description": "Run as the assigned mentor using a valid controlled attendance ID and break timestamps within the shift. Creates correction, audit, and candidate notification records."
+                },
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "pm.test('Break correction returns 200 JSON', function () { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'); });",
+                        "pm.test('Break response has ID, type, and timestamps', function () {",
+                        "  const body = pm.response.json();",
+                        "  pm.expect(body).to.have.property('id').that.is.a('string');",
+                        "  pm.expect(body).to.have.property('break_type', 'tea');",
+                        "  pm.expect(body).to.have.property('started_at').that.is.a('string');",
+                        "  pm.expect(body).to.have.property('ended_at').that.is.a('string');",
+                        "});"
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "Get own notifications",
+                "request": {
+                  "method": "GET",
+                  "header": [
+                    { "key": "apikey", "value": "{{publishableKey}}" },
+                    { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+                    { "key": "Accept", "value": "application/json" }
+                  ],
+                  "url": "{{baseUrl}}/rest/v1/notifications?select=id,title,body,link,read_at,created_at&order=created_at.desc&limit=20",
+                  "description": "RLS limits the returned notifications to the authenticated user."
+                },
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "pm.test('Notifications return 200 JSON array', function () { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.be.an('array'); });",
+                        "pm.test('Notification rows have title and created timestamp', function () {",
+                        "  pm.response.json().forEach(function (row) { pm.expect(row.title).to.be.a('string'); pm.expect(row.created_at).to.be.a('string'); });",
+                        "});"
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "Mark own unread notifications read - PATCH",
+                "request": {
+                  "method": "PATCH",
+                  "header": [
+                    { "key": "apikey", "value": "{{publishableKey}}" },
+                    { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+                    { "key": "Content-Type", "value": "application/json" }
+                  ],
+                  "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"read_at\": \"{{$isoTimestamp}}\"\n}"
+                  },
+                  "url": "{{baseUrl}}/rest/v1/notifications?read_at=is.null",
+                  "description": "Marks all unread notifications belonging to the authenticated user as read. RLS scopes the update; run only on a test account."
+                },
+                "event": [
+                  {
+                    "listen": "test",
+                    "script": {
+                      "type": "text/javascript",
+                      "exec": [
+                        "pm.test('Mark-read PATCH returns successful response', function () { pm.expect(pm.response.code).to.be.oneOf([200, 204]); });"
+                      ]
+                    }
+                  }
+                ]
+              }
+      ]
+    },
+    {
+      "name": "Negative API Testing",
+      "description": "Rejection and authorization tests. Use only controlled records. No DELETE or destructive method probes are included.",
+      "item": [
+        {
+          "name": "Reject profile read without bearer token",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/rest/v1/profiles?select=id&id=eq.{{candidateId}}",
+            "description": "Verifies authenticated-only profile access. API key alone must not reveal profile data."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Unauthenticated profile read is denied', function () { pm.expect([401, 403]).to.include(pm.response.code); });",
+                  "  pm.test('No profile payload is returned', function () { pm.expect(pm.response.json()).not.to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject invalid bearer token",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer invalid-test-token" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/rest/v1/profiles?select=id&id=eq.{{candidateId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Invalid bearer token is denied', function () { pm.expect([401, 403]).to.include(pm.response.code); });",
+                  "pm.test('Error response is JSON', function () { pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'); pm.expect(pm.response.json()).to.be.an('object'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject direct attendance table insert",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Prefer", "value": "return=representation" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"candidate_id\": \"{{candidateId}}\",\n  \"attendance_date\": \"{{validWeekdayDate}}\",\n  \"work_mode\": \"office\",\n  \"check_in_at\": \"2026-01-01T09:00:00Z\"\n}"
+            },
+            "url": "{{baseUrl}}/rest/v1/attendance_records",
+            "description": "Expected to be denied by database grants. No row should be created. Run only on a test project."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Direct attendance insert is rejected', function () { pm.expect(pm.response.code).to.be.within(400, 499); });",
+                  "pm.test('Rejection has a JSON error message', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.be.an('object');",
+                  "  pm.expect(body).to.have.property('message').that.is.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject WFH request for weekend",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"p_date\": \"{{weekendDate}}\",\n  \"p_reason\": \"Other\",\n  \"p_details\": \"Controlled invalid weekend request\"\n}"
+            },
+            "url": "{{baseUrl}}/rest/v1/rpc/submit_wfh_request",
+            "description": "Set weekendDate to a future Saturday or Sunday in the controlled test project. The SQL function rejects weekend requests."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Weekend WFH request is rejected', function () { pm.expect(pm.response.code).to.be.within(400, 499); });",
+                  "pm.test('Error response includes a message', function () { pm.expect(pm.response.json()).to.have.property('message').that.is.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject mentor decision for unassigned candidate",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{publishableKey}}" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"p_id\": \"{{wfhRequestId}}\",\n  \"p_decision\": \"approved\",\n  \"p_comment\": \"Controlled authorization test\"\n}"
+            },
+            "url": "{{baseUrl}}/rest/v1/rpc/decide_wfh_request",
+            "description": "Authenticate as a mentor who is not assigned to the request owner. Verify rejection and that request status is unchanged."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Unassigned mentor decision is rejected', function () { pm.expect(pm.response.code).to.be.within(400, 499); });",
+                  "pm.test('Authorization error response has a message', function () { pm.expect(pm.response.json()).to.have.property('message').that.is.a('string'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

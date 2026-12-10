@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "lint": "oxlint src api",
     "test": "vitest run --hookTimeout=60000",
-    "test:db": "vitest run supabase --hookTimeout=60000"
+    "test:db": "vitest run supabase --hookTimeout=60000",
+    "test:e2e": "cypress run"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.118.0",
@@ -25,6 +26,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "cypress": "^16.5.1",
     "oxlint": "^1.88.0",
     "tailwindcss": "^4.3.3",
     "vite": "^8.3.4",
