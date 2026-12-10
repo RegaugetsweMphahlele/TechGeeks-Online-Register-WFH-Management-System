@@ -80,7 +80,7 @@ Authenticated journeys (successful sign-in, candidate/mentor dashboards, attenda
 
 | Command | Result | Notes |
 |---|---|---|
-| `npm test` | FAIL | Reproduced twice. The RLS and shifts suites each timed out in `beforeAll` at the default 10-second hook timeout; 34 tests passed and 51 were skipped. See defect D-01. |
+| `npm test` | PASS after D-01 fix | The default command now sets a 60-second hook timeout for migration setup and passed all 85 tests. |
 | `npm test -- --hookTimeout=60000` | PASS | All 5 test files passed; 85/85 tests passed. |
 | `npm run build` | PASS | Production build completed. Vite emitted a non-blocking warning that the main minified JS chunk is about 804 KB (above the 500 KB advisory threshold). |
 | `npm run lint` | PASS with warnings | Exit code 0; lint reported 11 warnings (10 fast-refresh export warnings and one set-state-in-effect warning). |
@@ -89,6 +89,6 @@ Authenticated journeys (successful sign-in, candidate/mentor dashboards, attenda
 
 | ID | Severity | Summary | Evidence / impact | Status |
 |---|---|---|---|---|
-| D-01 | Medium | Default test command times out during database migration setup. | `npm test` reproducibly times out at the 10-second `beforeAll` hook in [supabase/tests/rls.test.js](supabase/tests/rls.test.js) and [supabase/tests/shifts.test.js](supabase/tests/shifts.test.js), leaving 51 tests skipped. Raising the hook timeout to 60 seconds passes all 85 tests. This makes the documented/default test command fail and prevents reliable default CI coverage. | Open |
+| D-01 | Medium | Default test command times out during database migration setup. | The RLS and shifts suites use PGlite migration setup, which can exceed Vitest's 10-second default hook timeout. | Resolved - `npm test` and `npm run test:db` now set a 60-second hook timeout, and the default suite passes all 85 tests. |
 
-**Suggested follow-up:** configure an appropriate migration setup timeout for the database test suites (or reduce setup time), then verify the unmodified `npm test` command passes without skipped tests. The build-size and lint warnings above are recorded as non-blocking observations, not confirmed defects.
+**Follow-up status:** D-01 was resolved by configuring a 60-second hook timeout for both test scripts and verifying `npm test` and `npm run test:db` pass without skipped tests. Authenticated journeys TP-25 and TP-26 remain blocked pending dedicated test accounts and controlled data. The build-size and lint warnings above are non-blocking observations, not confirmed defects.
